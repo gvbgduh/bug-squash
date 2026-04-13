@@ -216,3 +216,77 @@ impl Drop for Smc {
         unsafe { IOServiceClose(self.conn) };
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smc_opens() {
+        let smc = Smc::open();
+        assert!(smc.is_some(), "SMC connection must succeed on macOS");
+    }
+
+    #[test]
+    fn reads_fan_count() {
+        let smc = Smc::open().unwrap();
+        let n = smc.read(b"FNum");
+        assert!(n.is_some(), "FNum key must exist");
+        let n = n.unwrap();
+        assert!(n >= 1.0 && n < 10.0, "fan count must be 1-9, got {n}");
+    }
+
+    #[test]
+    fn cpu_temp_is_sane() {
+        let smc = Smc::open().unwrap();
+        let temp = smc.cpu_temp();
+        assert!(temp.is_some(), "at least one CPU temp sensor must exist");
+        let t = temp.unwrap();
+        // M4 Max has some proxy sensors (Tp01, Tp09) that report ~1.9°C at idle.
+        // Under load they go to 85°C+. Just check the value is plausible.
+        assert!(t > 0.0 && t < 120.0, "CPU temp must be 0-120°C, got {t}");
+    }
+
+    #[test]
+    fn gpu_temp_is_sane() {
+        let smc = Smc::open().unwrap();
+        let temp = smc.gpu_temp();
+        assert!(temp.is_some(), "at least one GPU temp sensor must exist");
+        let t = temp.unwrap();
+        assert!(t > 0.0 && t < 120.0, "GPU temp must be 0-120°C, got {t}");
+    }
+
+    #[test]
+    fn fan_speeds_are_sane() {
+        let smc = Smc::open().unwrap();
+        let fans = smc.fan_speeds();
+        assert!(!fans.is_empty(), "must have at least one fan");
+        for (i, rpm) in &fans {
+            assert!(*rpm > 0.0 && *rpm < 10000.0, "Fan{i} RPM must be 0-10000, got {rpm}");
+        }
+    }
+
+    #[test]
+    fn nonexistent_key_returns_none() {
+        let smc = Smc::open().unwrap();
+        assert!(smc.read(b"ZZZZ").is_none(), "bogus key must return None");
+    }
+
+    #[test]
+    fn fourcc_encoding() {
+        assert_eq!(fourcc(b"Tp0H"), 0x54703048);
+        assert_eq!(fourcc(b"FNum"), 0x464E756D);
+        assert_eq!(fourcc(b"flt "), TYPE_FLT);
+        assert_eq!(fourcc(b"sp78"), TYPE_SP78);
+    }
+
+    #[test]
+    fn drop_closes_connection() {
+        // Open and drop — should not panic or leak
+        let smc = Smc::open().unwrap();
+        drop(smc);
+        // Open again to verify the connection was properly released
+        let smc2 = Smc::open();
+        assert!(smc2.is_some(), "SMC must reopen after drop");
+    }
+}

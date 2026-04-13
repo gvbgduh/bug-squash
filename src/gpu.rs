@@ -35,7 +35,12 @@ pub struct GpuBurn {
 // SAFETY: Metal device/queue/buffer objects are thread-safe per Apple's documentation.
 // objc2 is conservative and doesn't auto-impl Send, but Metal explicitly supports
 // creating on one thread and using on another.
+// SAFETY: Metal objects are thread-safe per Apple's documentation — safe to send
+// between threads and share via &reference. objc2 is conservative and doesn't
+// auto-impl these, but Metal explicitly documents thread safety for devices,
+// command queues, buffers, and pipeline states.
 unsafe impl Send for GpuBurn {}
+unsafe impl Sync for GpuBurn {}
 
 impl GpuBurn {
     /// Set up the Metal device, compile the shader, and create the pipeline.
@@ -90,13 +95,22 @@ impl GpuBurn {
         Ok(())
     }
 
-    /// Run the compute loop until the flag is set to false. Blocks the calling thread.
-    pub fn run_until_stopped(&self, running: &std::sync::atomic::AtomicBool) -> Result<(), String> {
+    /// Run the compute loop until `running` is false. Pauses when `burning` is false (pulse mode).
+    pub fn run_until_stopped(
+        &self,
+        running: &std::sync::atomic::AtomicBool,
+        burning: &std::sync::atomic::AtomicBool,
+    ) -> Result<(), String> {
+        use std::sync::atomic::Ordering::Acquire;
         eprintln!(
             "  GPU: running Metal compute (threadgroup size {})",
             self.threadgroup.width
         );
-        while running.load(std::sync::atomic::Ordering::Acquire) {
+        while running.load(Acquire) {
+            if !burning.load(Acquire) {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                continue;
+            }
             self.dispatch_once()?;
         }
         Ok(())
@@ -206,6 +220,43 @@ mod tests {
             let result = burn.dispatch_once();
             assert!(result.is_ok(), "dispatch {i} must complete: {:?}", result.err());
         }
+    }
+
+    #[test]
+    fn stops_when_running_is_false() {
+        use std::sync::atomic::AtomicBool;
+        let burn = GpuBurn::new().unwrap();
+        let running = AtomicBool::new(false);
+        let burning = AtomicBool::new(true);
+        // Should return immediately since running is already false
+        let result = burn.run_until_stopped(&running, &burning);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn pauses_when_burning_is_false() {
+        use std::sync::atomic::AtomicBool;
+        let burn = GpuBurn::new().unwrap();
+        let running = AtomicBool::new(true);
+        let burning = AtomicBool::new(false); // paused
+
+        // Run in a thread, let it sit paused for 300ms, then stop
+        let running_ref = &running;
+        let burning_ref = &burning;
+        std::thread::scope(|s| {
+            let handle = s.spawn(|| burn.run_until_stopped(running_ref, burning_ref));
+            std::thread::sleep(std::time::Duration::from_millis(300));
+
+            // Verify no GPU work was done by checking buffer is still zeroed
+            // (dispatch_once was never called because burning=false)
+            let ptr = burn.buffer.contents().as_ptr() as *const f32;
+            let first_val = unsafe { *ptr };
+
+            running_ref.store(false, std::sync::atomic::Ordering::Release);
+            let result = handle.join().unwrap();
+            assert!(result.is_ok());
+            assert_eq!(first_val, 0.0, "buffer should be untouched when paused");
+        });
     }
 
     #[test]
