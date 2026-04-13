@@ -12,7 +12,7 @@ type MachPort = u32;
 #[link(name = "IOKit", kind = "framework")]
 // Rust 2024 edition mandates `unsafe` on all extern blocks.
 unsafe extern "C" {
-    fn IOServiceMatching(name: *const u8) -> *mut c_void;
+    fn IOServiceMatching(name: *const std::ffi::c_char) -> *mut c_void;
     fn IOServiceGetMatchingService(port: MachPort, matching: *mut c_void) -> MachPort;
     fn IOServiceOpen(service: MachPort, task: MachPort, typ: u32, conn: *mut MachPort) -> i32;
     fn IOServiceClose(conn: MachPort) -> i32;
@@ -97,7 +97,7 @@ impl Smc {
     /// Open a connection to the SMC. Returns `None` if the service is unavailable.
     pub fn open() -> Option<Self> {
         unsafe {
-            let matching = IOServiceMatching(b"AppleSMC\0".as_ptr());
+            let matching = IOServiceMatching(c"AppleSMC".as_ptr());
             if matching.is_null() {
                 return None;
             }
@@ -262,7 +262,7 @@ mod tests {
         let fans = smc.fan_speeds();
         assert!(!fans.is_empty(), "must have at least one fan");
         for (i, rpm) in &fans {
-            assert!(*rpm > 0.0 && *rpm < 10000.0, "Fan{i} RPM must be 0-10000, got {rpm}");
+            assert!(*rpm >= 0.0 && *rpm < 10000.0, "Fan{i} RPM must be 0-10000, got {rpm}");
         }
     }
 

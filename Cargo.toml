@@ -8,6 +8,7 @@ description = "The only debugger that works on real bugs. Heats up your MacBook 
 license = "MIT"
 keywords = ["macos", "apple-silicon", "bugs", "stress-test", "thermal"]
 categories = ["command-line-utilities", "hardware-support"]
+repository = "https://github.com/gvbgduh/bug-squash"
 
 [dependencies]
 objc2 = "0.6"

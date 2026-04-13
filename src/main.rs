@@ -175,7 +175,7 @@ fn main() {
         let elapsed = t0.elapsed();
         let secs = elapsed.as_secs();
 
-        // Pulse mode: toggle BURNING on a 30s/10s cycle
+        // Pulse mode: toggle BURNING on a 60s/30s cycle
         if config.pulse {
             let in_cycle = Duration::from_secs(secs % pulse_cycle.as_secs());
             let should_burn = in_cycle < pulse_on;
