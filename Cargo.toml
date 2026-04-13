@@ -1,0 +1,15 @@
+[package]
+name = "bug-squash"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85.0"
+authors = ["Georgy B"]
+description = "The only debugger that works on real bugs. Heats up your MacBook to evict unwanted critters — maxes all CPU/GPU cores with live thermal monitoring."
+license = "MIT"
+keywords = ["macos", "apple-silicon", "bugs", "stress-test", "thermal"]
+categories = ["command-line-utilities", "hardware-support"]
+
+[dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3.2"
+objc2-metal = "0.3.2"
